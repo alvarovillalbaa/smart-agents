@@ -2,7 +2,7 @@ import http from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
-import { agentKey, defaultFollowUp, runKey, terminalStatuses, validateEvent } from './domain.mjs';
+import { agentKey, defaultFollowUp, runKey, statusOnly, terminalStatuses, validateEvent } from './domain.mjs';
 import { sendPush } from './notifier.mjs';
 import { ActionError, authenticateAction, commitAction, publicDeviceKey } from './actions.mjs';
 import { requireMigrations } from './migrations.mjs';
@@ -68,7 +68,14 @@ async function ingest(event) {
     const id = runKey(event.provider, event.agentId, event.runId);
     const payload = event.payload;
     const status = payload.status || (event.type === 'hitl.requested' ? 'awaiting_hitl' : 'running');
+    const passive = statusOnly.has(event.provider);
+    // Serialize first reports too, when there is no run row to lock yet.
+    if (passive) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id]);
     const existing = await client.query('SELECT sequence, status FROM runs WHERE id = $1 FOR UPDATE', [id]);
+    if (passive && existing.rowCount && terminalStatuses.has(existing.rows[0].status)) {
+      await client.query('COMMIT');
+      return { status: 202, body: { stale: true } };
+    }
     if (existing.rowCount && existing.rows[0].sequence >= event.sequence) {
       await client.query('INSERT INTO events (id, run_id, sequence, type, occurred_at, payload) VALUES ($1, $2, $3, $4, $5, $6)', [event.eventId, id, event.sequence, event.type, event.occurredAt, payload]);
       await client.query('COMMIT'); return { status: 202, body: { stale: true } };
@@ -87,7 +94,12 @@ async function ingest(event) {
         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING`, [hitlId, id, hitl.label || payload.title, hitl.description || payload.summary || null, hitl.risk || 'medium', expiresAt, event.sequence]);
       await enqueueNotification(client, 'hitl.requested', id, hitlId, { title: `Approval needed: ${hitl.label || payload.title}`, body: hitl.description || payload.summary || 'An agent requires approval.', redactedBody: 'An agent requires approval.', data: { kind: 'hitl.requested', hitlId, runId: id } });
     }
-    if (nowTerminal) {
+    if (nowTerminal && passive) {
+      await enqueueNotification(client, 'run.finished', id, null, {
+        title: 'Agent update', body: 'Agent run ' + status + '.', redactedBody: 'An agent run finished.',
+        data: { kind: 'run.finished', runId: id }
+      });
+    } else if (nowTerminal) {
       const agent = await client.query('SELECT follow_up_template FROM agents WHERE key = $1', [key]);
       const prompt = (agent.rows[0]?.follow_up_template || defaultFollowUp({ ...payload })).replace('{{title}}', payload.title).replace('{{summary}}', payload.summary || 'No summary provided.').replace('{{artifacts}}', (payload.artifactUrls || []).join(', ') || 'None');
       await client.query('INSERT INTO follow_up_drafts (run_id, prompt, source_sequence) VALUES ($1, $2, $3) ON CONFLICT (run_id) DO NOTHING', [id, prompt, event.sequence]);

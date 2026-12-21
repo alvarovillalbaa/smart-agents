@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Watch Agents Control Plane API
+  title: Smart Agents Control Plane API
   version: 1.0.0
 paths:
   /health:
@@ -15,7 +15,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: './events.schema.json' }
+            schema:
+              oneOf:
+                - { $ref: './events.schema.json' }
+                - { $ref: './status-events-v1.schema.json' }
       responses:
         '202': { description: Accepted }
   /v1/runs:

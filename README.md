@@ -1,13 +1,20 @@
-# Watch Agents
+# Smart Agents
 
 <!-- project-family:start -->
 > **Project family:** [OS Apps](https://github.com/alvarovillalbaa#os-apps) · **Area:** Agent companions
 <!-- project-family:end -->
 
-An open-source, self-hosted control hub for Hermes and OpenClaw agent runs.
-Check the work in a Chrome new tab or a small macOS companion and status widget.
-Review a decision or stored follow-up before choosing the next move. The hub
-also includes watchOS/Wear OS source and an event connector for your runtime.
+Smart Agents brings your agent runs together in one self-hosted hub. In a
+paired Chrome new tab, choose **Watch active runs** to freeze the current group.
+When they all finish, the tab shows one result and can send a redacted desktop
+alert. Failed and cancelled runs are counted separately.
+
+Hermes and OpenClaw retain their existing reviews and follow-ups. A trusted
+host can report Claude and Codex starts and outcomes through the
+[status adapter](docs/specs/completion-groups.md). This requires migration 4
+and updated Apple clients. There is no automatic access to those runtimes.
+The [Conductor handoff and rollout](docs/specs/completion-groups.md#platforms)
+tracks the remaining work for watches, macOS, Windows and LG webOS.
 
 [Explore the authored preview](https://watch-agents-alvaro.vercel.app) ·
 [Set up your hub](docs/INSTALL.md) · [Security and scope](docs/SECURITY.md)
@@ -19,13 +26,13 @@ also includes watchOS/Wear OS source and an event connector for your runtime.
 - `services/control-plane`: PostgreSQL-backed API, pairing, audit log, metrics,
   deterministic follow-up drafts, and agent command queue.
 - `packages/agent-connector`: JavaScript SDK for Hermes/OpenClaw lifecycle
-  events and command polling.
+  events and command polling, plus status reporting for Codex and Claude.
 - `packages/apple-core`: reusable Swift models, client, secure signing, and UI
   pieces for watchOS, iOS, and macOS.
 - `apps/watchos`: native SwiftUI watch app source and XcodeGen project spec.
 - `apps/wearos`: native Kotlin/Compose Wear OS app.
 - `apps/chrome`: ManifestV3 new-tab client with pairing, source status/review,
-  signed requests and original-hub retry. Six actual packaged browser identities
+  signed requests and original-hub retry. For the earlier 0.2.0 build, six packaged browser identities
   [accepted across two runs](docs/results/2026/11-14/chrome-narrow/result.md);
   [developer setup](docs/references/chrome-setup.md).
 - `apps/macos`: compact menu-bar companion with Keychain pairing and saved

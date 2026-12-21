@@ -1,5 +1,31 @@
 // The extension owns this device's key, token and saved requests. No web-page API.
-const database = 'watch-agents-chrome-v1', channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(database) : null;
+// Conductor semantics: freeze membership at opt-in. Time passing, missing rows
+// and runs awaiting a decision never count as a completion.
+export function trackActiveRuns(runs) {
+  const ids = new Set(runs.filter(run => ['running', 'awaiting_hitl'].includes(run.status)).map(run => run.id));
+  if (!ids.size || ids.has('')) throw Error('There are no active runs to watch.');
+  let alerted = false;
+  return snapshot => {
+    const rows = new Map(), duplicates = new Set();
+    for (const row of snapshot) {
+      if (rows.has(row.id)) duplicates.add(row.id);
+      rows.set(row.id, row.status);
+    }
+    let completed = 0, failed = 0, cancelled = 0, missing = 0;
+    for (const id of ids) {
+      if (!rows.has(id) || duplicates.has(id)) missing++;
+      else if (rows.get(id) === 'completed') completed++;
+      else if (rows.get(id) === 'failed') failed++;
+      else if (rows.get(id) === 'cancelled') cancelled++;
+    }
+    const finished = completed + failed + cancelled;
+    const alert = !alerted && finished === ids.size;
+    alerted ||= alert;
+    return { total: ids.size, completed, failed, cancelled, finished, missing, alert };
+  };
+}
+
+const database = 'watch-agents-chrome-v1', channel = typeof window !== 'undefined' && typeof BroadcastChannel === 'function' ? new BroadcastChannel(database) : null;
 const requireValue = (value, message) => { if (!value) throw Error(message); };
 const clone = value => structuredClone(value);
 function validConnection(value) {
@@ -16,7 +42,7 @@ export function hubOrigin(input) {
 }
 async function transaction(mode, operation) {
   extensionOnly();
-  const db = await new Promise((ok, no) => { const request = indexedDB.open(database, 1); let finished = false; request.onupgradeneeded = () => { request.result.createObjectStore('state'); request.result.createObjectStore('intents', { keyPath: 'nonce' }); }; request.onerror = () => { finished = true; no(Error('Device storage could not open. Existing data was not reset.')); }; request.onblocked = () => { finished = true; no(Error('Close an older Watch Agents tab before opening storage.')); }; request.onsuccess = () => { if (finished) request.result.close(); else { finished = true; request.result.onversionchange = () => request.result.close(); ok(request.result); } }; });
+  const db = await new Promise((ok, no) => { const request = indexedDB.open(database, 1); let finished = false; request.onupgradeneeded = () => { request.result.createObjectStore('state'); request.result.createObjectStore('intents', { keyPath: 'nonce' }); }; request.onerror = () => { finished = true; no(Error('Device storage could not open. Existing data was not reset.')); }; request.onblocked = () => { finished = true; no(Error('Close an older Smart Agents tab before opening storage.')); }; request.onsuccess = () => { if (finished) request.result.close(); else { finished = true; request.result.onversionchange = () => request.result.close(); ok(request.result); } }; });
   try { return await new Promise((ok, no) => { const tx = db.transaction(['state','intents'], mode); let result, failure; const state = tx.objectStore('state'), intents = tx.objectStore('intents'); tx.oncomplete = () => ok(result); tx.onabort = () => no(failure || Error('Device storage refused this operation. Existing data was not reset.')); tx.onerror = () => {}; const complete = value => { result = value; }; const fail = error => { failure = error; tx.abort(); }; const guard = callback => event => { try { callback(event); } catch (error) { fail(error); } }; try { operation({ state, intents, complete, fail, guard }); } catch (error) { fail(error); } }); }
   finally { db.close(); }
 }
