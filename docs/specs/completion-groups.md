@@ -47,8 +47,8 @@ existing hub-wide authority. Never install it on a display.
 | Chrome new tab | In-tab completion group and optional desktop alert in 0.3.0. | Test permissions, re-pairing, suspended tabs and desktop delivery on macOS and Windows. |
 | watchOS and Wear OS | Existing per-run APNs and FCM outbox. Apple decoding supports the added labels. | Verify actual device delivery. Add durable group subscriptions before promising group alerts outside a tab. |
 | macOS | Existing menu-bar client and widget in `apps/macos`. | Add native group subscription and opt-in alerts to the companion. Keep credentials out of widget snapshots. |
-| Windows | Chrome on Windows can use the same source. | A separate native client is pending. Validate native toast isolation and revocation before release. |
-| LG webOS | Planned read-only counts and completion signal. | Add a revocable display-only pairing scope and count-only endpoint first. Test remote navigation, stale state, disconnect and revocation on a TV. No action token, private title or prompt belongs on a shared screen. |
+| Windows | [Node watcher](../references/displays.md) with a redacted notification-area alert for aggregate increases. Chrome also supports frozen groups. | Validate Windows desktop delivery, suppression and revocation. |
+| LG webOS | [Hosted launcher and TV board](../references/displays.md) with count-only updates and remote navigation. | Test packaging, focus, stale state, disconnect and revocation on a TV. No action token, private title or prompt belongs on a shared screen. |
 
 The installed tab samples the latest 100 runs, independent of filters. It
 captures all running and awaiting-decision IDs when armed. It checks every

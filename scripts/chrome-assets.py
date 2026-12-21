@@ -8,7 +8,7 @@ root = Path(sys.argv[1]) / 'icons'
 root.mkdir(exist_ok=False)
 def chunk(kind, data):
     return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
-for size in [16, 32, 48, 128]:
+for size in ([80, 130] if sys.argv[2:] == ['--webos'] else [16, 32, 48, 128]):
     rows = []
     for y in range(size):
         row = bytearray([0])

@@ -38,6 +38,9 @@ tracks the remaining work for watches, macOS, Windows and LG webOS.
 - `apps/macos`: compact menu-bar companion with Keychain pairing and saved
   original-hub requests; WidgetKit reads a private, title-redacted-by-default
   App Group status snapshot. [Mac setup](docs/references/macos-setup.md).
+- `apps/windows` and `apps/webos`: [read-only displays](docs/references/displays.md)
+  with aggregate activity counts, a Windows notification-area alert and an
+  LG TV screen. The optional display API is disabled until configured.
 - `site`: public landing and explicitly authored webpage preview. It cannot
   pair a device or control an agent; it is separate from the installed extension.
 

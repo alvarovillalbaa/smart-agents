@@ -6,10 +6,12 @@ import { agentKey, defaultFollowUp, runKey, statusOnly, terminalStatuses, valida
 import { sendPush } from './notifier.mjs';
 import { ActionError, authenticateAction, commitAction, publicDeviceKey } from './actions.mjs';
 import { requireMigrations } from './migrations.mjs';
+import { createDisplay } from './display.mjs';
 
-export async function createControlPlane({ pool, bootstrapSecret, connectorToken, defaultTimezone = 'UTC', now = Date.now }) {
+export async function createControlPlane({ pool, bootstrapSecret, connectorToken, displayToken, defaultTimezone = 'UTC', now = Date.now }) {
   if (![bootstrapSecret, connectorToken].every(value => typeof value === 'string' && value.length >= 32 && value.length <= 4096)) throw Error('Configure separate bootstrap and connector secrets of at least32 characters before serving.');
   if (bootstrapSecret === connectorToken) throw Error('Bootstrap and connector secrets must be different.');
+  const display = createDisplay(pool, displayToken, [bootstrapSecret, connectorToken]);
   await requireMigrations(pool);
 
 function json(res, status, body) {
@@ -125,6 +127,7 @@ async function handler(req, res) {
   try {
     if (!req.url.startsWith('/') || req.url.startsWith('//')) throw new ActionError(400, 'Unsupported request target');
     const url = new URL(req.url, 'http://hub.invalid');
+    if (display && req.method === 'GET' && await display(req, res, url)) return;
     if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true });
     if (req.method === 'POST' && url.pathname === '/v1/ingest/events') {
       if (!requireConnector(req, res)) return;
@@ -216,7 +219,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!process.env.DATABASE_URL) throw Error('Configure DATABASE_URL for the explicitly migrated hub.');
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   let hub;
-  try { hub = await createControlPlane({ pool, bootstrapSecret: process.env.HUB_BOOTSTRAP_SECRET, connectorToken: process.env.HUB_CONNECTOR_TOKEN, defaultTimezone: process.env.HUB_DEFAULT_TIMEZONE || 'UTC' }); }
+  try { hub = await createControlPlane({ pool, bootstrapSecret: process.env.HUB_BOOTSTRAP_SECRET, connectorToken: process.env.HUB_CONNECTOR_TOKEN, displayToken: process.env.HUB_DISPLAY_TOKEN, defaultTimezone: process.env.HUB_DEFAULT_TIMEZONE || 'UTC' }); }
   catch (error) { await pool.end(); throw error; }
   const worker = setInterval(() => hub.flushNotifications().catch(error => console.error('Notification worker failed', error.code || error.name)), 5000); worker.unref();
   hub.server.listen(Number(process.env.PORT || 8787), () => console.log('Watch Agents API listening'));

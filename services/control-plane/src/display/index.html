@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Smart Agents · Room display</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="board.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>SMART AGENTS &nbsp; / &nbsp; ROOM DISPLAY</header>
+    <h1 id="summary" role="status">Check on your agents</h1>
+    <section id="setup">
+      <label for="key">Display token only. Never enter an admin or connector secret.</label>
+      <input id="key" type="password" maxlength="128" autocomplete="off">
+      <button id="connect">Connect</button>
+      <button id="demo">Try sample</button>
+    </section>
+    <section id="board" hidden>
+      <div class="stats">
+        <div>Running<strong id="running"></strong></div>
+        <div>Waiting<strong id="waiting"></strong></div>
+        <div>Completed<strong id="completed"></strong></div>
+        <div>Failed<strong id="failed"></strong></div>
+        <div>Cancelled<strong id="cancelled"></strong></div>
+      </div>
+      <button id="disconnect">Disconnect</button>
+    </section>
+    <p id="detail">Only counts appear on this screen. The token stays in memory.</p>
+  </main>
+</body>
+</html>
