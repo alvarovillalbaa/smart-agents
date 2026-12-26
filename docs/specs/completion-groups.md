@@ -52,7 +52,10 @@ existing hub-wide authority. Never install it on a display.
 
 The installed tab samples the latest 100 runs, independent of filters. It
 captures all running and awaiting-decision IDs when armed. It checks every
-30 seconds while open, pausing during review, setup or writes. Browser
+30 seconds while open, pausing during review, setup or writes. The tab refuses
+to start a group with missing or ambiguous active IDs. Unavailable weekly
+metrics leave a visible gap in the chart and do not suppress run outcomes.
+Denied access or a failed run read supplies no new completion evidence. Browser
 suspension may delay checks. Missing or ambiguous rows stay unresolved.
 If a run leaves the latest 100, inspect the hub and stop the group manually.
 Opening another tab creates no subscription. Arming two tabs can produce two
