@@ -2,14 +2,16 @@ import http from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
-import { agentKey, defaultFollowUp, runKey, terminalStatuses, validateEvent } from './domain.mjs';
+import { agentKey, defaultFollowUp, runKey, statusOnly, terminalStatuses, validateEvent } from './domain.mjs';
 import { sendPush } from './notifier.mjs';
 import { ActionError, authenticateAction, commitAction, publicDeviceKey } from './actions.mjs';
 import { requireMigrations } from './migrations.mjs';
+import { createDisplay } from './display.mjs';
 
-export async function createControlPlane({ pool, bootstrapSecret, connectorToken, defaultTimezone = 'UTC', now = Date.now }) {
+export async function createControlPlane({ pool, bootstrapSecret, connectorToken, displayToken, defaultTimezone = 'UTC', now = Date.now }) {
   if (![bootstrapSecret, connectorToken].every(value => typeof value === 'string' && value.length >= 32 && value.length <= 4096)) throw Error('Configure separate bootstrap and connector secrets of at least32 characters before serving.');
   if (bootstrapSecret === connectorToken) throw Error('Bootstrap and connector secrets must be different.');
+  const display = createDisplay(pool, displayToken, [bootstrapSecret, connectorToken]);
   await requireMigrations(pool);
 
 function json(res, status, body) {
@@ -68,7 +70,14 @@ async function ingest(event) {
     const id = runKey(event.provider, event.agentId, event.runId);
     const payload = event.payload;
     const status = payload.status || (event.type === 'hitl.requested' ? 'awaiting_hitl' : 'running');
+    const passive = statusOnly.has(event.provider);
+    // Serialize first reports too, when there is no run row to lock yet.
+    if (passive) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id]);
     const existing = await client.query('SELECT sequence, status FROM runs WHERE id = $1 FOR UPDATE', [id]);
+    if (passive && existing.rowCount && terminalStatuses.has(existing.rows[0].status)) {
+      await client.query('COMMIT');
+      return { status: 202, body: { stale: true } };
+    }
     if (existing.rowCount && existing.rows[0].sequence >= event.sequence) {
       await client.query('INSERT INTO events (id, run_id, sequence, type, occurred_at, payload) VALUES ($1, $2, $3, $4, $5, $6)', [event.eventId, id, event.sequence, event.type, event.occurredAt, payload]);
       await client.query('COMMIT'); return { status: 202, body: { stale: true } };
@@ -87,7 +96,12 @@ async function ingest(event) {
         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING`, [hitlId, id, hitl.label || payload.title, hitl.description || payload.summary || null, hitl.risk || 'medium', expiresAt, event.sequence]);
       await enqueueNotification(client, 'hitl.requested', id, hitlId, { title: `Approval needed: ${hitl.label || payload.title}`, body: hitl.description || payload.summary || 'An agent requires approval.', redactedBody: 'An agent requires approval.', data: { kind: 'hitl.requested', hitlId, runId: id } });
     }
-    if (nowTerminal) {
+    if (nowTerminal && passive) {
+      await enqueueNotification(client, 'run.finished', id, null, {
+        title: 'Agent update', body: 'Agent run ' + status + '.', redactedBody: 'An agent run finished.',
+        data: { kind: 'run.finished', runId: id }
+      });
+    } else if (nowTerminal) {
       const agent = await client.query('SELECT follow_up_template FROM agents WHERE key = $1', [key]);
       const prompt = (agent.rows[0]?.follow_up_template || defaultFollowUp({ ...payload })).replace('{{title}}', payload.title).replace('{{summary}}', payload.summary || 'No summary provided.').replace('{{artifacts}}', (payload.artifactUrls || []).join(', ') || 'None');
       await client.query('INSERT INTO follow_up_drafts (run_id, prompt, source_sequence) VALUES ($1, $2, $3) ON CONFLICT (run_id) DO NOTHING', [id, prompt, event.sequence]);
@@ -113,6 +127,7 @@ async function handler(req, res) {
   try {
     if (!req.url.startsWith('/') || req.url.startsWith('//')) throw new ActionError(400, 'Unsupported request target');
     const url = new URL(req.url, 'http://hub.invalid');
+    if (display && req.method === 'GET' && await display(req, res, url)) return;
     if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true });
     if (req.method === 'POST' && url.pathname === '/v1/ingest/events') {
       if (!requireConnector(req, res)) return;
@@ -204,7 +219,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!process.env.DATABASE_URL) throw Error('Configure DATABASE_URL for the explicitly migrated hub.');
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   let hub;
-  try { hub = await createControlPlane({ pool, bootstrapSecret: process.env.HUB_BOOTSTRAP_SECRET, connectorToken: process.env.HUB_CONNECTOR_TOKEN, defaultTimezone: process.env.HUB_DEFAULT_TIMEZONE || 'UTC' }); }
+  try { hub = await createControlPlane({ pool, bootstrapSecret: process.env.HUB_BOOTSTRAP_SECRET, connectorToken: process.env.HUB_CONNECTOR_TOKEN, displayToken: process.env.HUB_DISPLAY_TOKEN, defaultTimezone: process.env.HUB_DEFAULT_TIMEZONE || 'UTC' }); }
   catch (error) { await pool.end(); throw error; }
   const worker = setInterval(() => hub.flushNotifications().catch(error => console.error('Notification worker failed', error.code || error.name)), 5000); worker.unref();
   hub.server.listen(Number(process.env.PORT || 8787), () => console.log('Watch Agents API listening'));

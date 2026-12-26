@@ -1,18 +1,16 @@
-# Watch Agents
+# Smart Agents
 
-Last updated: 2026-11-14
+Last updated: 2026-12-26
 
-- Existing canonical owner is alvarovillalbaa/smart-watch-agents, base
-  f9844a4ac4a22b14538dae2d5927cb2990bd5b64. Do not create a duplicate hub.
-  Actually read Notion311a1ee8bd06805caa21c5306dd315ac: unverified snapshot
-  14November11:57, edited3November. Its explicit WatchOS/macOS-widget/Chrome
-  new-tab brief matches this repository's existing Watch Agents product.
+- The canonical owner is alvarovillalbaa/smart-agents, formerly smart-watch-agents.
+  The [completion group contract](docs/specs/completion-groups.md) covers the
+  Conductor handoff, provider reports and the scope of each client. Preserve
+  existing package, signing and protocol identifiers across the rename.
 - Standing all-work approval covers scoped implementation, personal GitHub
   publication, protocol/auth/dependency/CI changes and authored focused checks.
   No live hub, customer data, paid plan, real device, account, key copying or
   existing database is authorized/needed. Migration source is not a live apply.
-- One active stream: action-protocol dependency, then missing macOS-widget and
-  Chrome new-tab clients. Keep existing watchOS/Wear OS ownership and contracts.
+- Keep watchOS, Wear OS, macOS, Chrome, Windows and LG webOS in this hub.
   Never claim source/build/fixture proof is device, notification or production
   acceptance. No new agent provider/runtime API is invented.
 - Preserve legacy schemas/contracts; add versioned migrations/protocols.
