@@ -1,4 +1,4 @@
-# Install Watch Agents
+# Install Smart Agents
 
 ## Hub
 
@@ -38,7 +38,13 @@ format as WatchOS. See [desktop contract1](../contracts/desktop-clients-v1.md)
 and the [Chrome developer setup](references/chrome-setup.md). Packaged Chrome and
 native qualification have their own receipts; see the README for precise scope.
 
-Register each runtime with `npm run hubctl -- agent add hermes my-hermes` or
+Migration 4 expands the permitted provider labels. Upgrade the Apple clients
+before reporting Codex or Claude runs. Their earlier provider enum rejects
+unknown values. Connect these sources with the
+[status adapter](specs/completion-groups.md), which registers on first report.
+The adapter needs a trusted host and the existing connector token.
+
+Register each command-capable runtime with `npm run hubctl -- agent add hermes my-hermes` or
 `npm run hubctl -- agent add openclaw my-openclaw`. Configure its connector with
 the public URL and connector token. Create one-time device codes with
 `npm run hubctl -- pair create`.

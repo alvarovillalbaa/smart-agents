@@ -1,8 +1,8 @@
 # Chrome new-tab client
 
-Last updated: 2026-11-14
+Last updated: 2026-12-21
 
-The [packaged browser checks passed](../results/2026/11-14/chrome-narrow/result.md)
+For 0.2.0, the [packaged browser checks passed](../results/2026/11-14/chrome-narrow/result.md)
 across two focused invocations, retaining the initial capability failures.
 Read their actual scope; these instructions are not extra runtime proof. The
 macOS companion/widget has separate native receipts linked from the README.
@@ -21,11 +21,11 @@ deleted. The script copies the exact source, generates the original four-size
 status icon, and writes a ZIP/manifest beside the new unpacked folder. The
 source manifest references generated icons, so load the built unpacked folder,
 not the unfinished source directory. In chrome://extensions enable Developer
-mode, choose Load unpacked and select dist/watch-agents-chrome-0.2.0. Open a
+mode, choose Load unpacked and select dist/smart-agents-chrome-0.3.0. Open a
 new tab. The [public webpage preview](https://watch-agents-alvaro.vercel.app)
 uses separate authored data and cannot pair/control a real hub.
 
-Apply explicit migrations through3 to your own selected hub and configure its
+Apply explicit migrations through 4 to your own selected hub and configure its
 TLS origin (HTTP is permitted only for localhost/127.0.0.1 development).
 Create a one-time code on that hub with npm run hubctl -- pair create. Pair
 through Device setup. This authorizes the single-owner device; there is no
@@ -35,7 +35,12 @@ own IndexedDB; no Chrome sync, page injection, history read or background worker
 The manifest requests HTTPS and explicit localhost network host access because
 you choose your own hub address. No other provider/account/model is configured.
 
-Opening/Refresh reads the latest100 runs and the hub's rolling seven-day start
+Use **Watch active runs** for a single completion alert in the current tab.
+Choose **Allow desktop alert** separately for an optional redacted operating
+system notification. This feature stops on reload, re-pairing or tab close.
+See [group behavior and limits](../specs/completion-groups.md).
+
+Opening/Refresh reads the latest 100 runs and the hub's rolling seven-day start
 counts. Zero/empty/stale/error states are explicit; a failed refresh keeps its
 last successful view. Review actual HITL description/risk/expiry or the stored
 follow-up text, then choose Send reviewed request. A hub command acknowledgement

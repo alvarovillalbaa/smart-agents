@@ -1,5 +1,36 @@
 // The extension owns this device's key, token and saved requests. No web-page API.
-const database = 'watch-agents-chrome-v1', channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(database) : null;
+// Conductor semantics: freeze membership at opt-in. Time passing, missing rows
+// and runs awaiting a decision never count as a completion.
+export function trackActiveRuns(runs) {
+  const active = runs.filter(run => ['running', 'awaiting_hitl'].includes(run.status));
+  if (!active.length) throw Error('There are no active runs to watch.');
+  const ids = new Set(active.map(run => run.id));
+  if (active.some(row => typeof row.id !== 'string' || !row.id.trim()) ||
+      runs.filter(row => ids.has(row.id)).length !== ids.size) {
+    throw Error('Active runs have missing or duplicate IDs. Refresh before watching.');
+  }
+  let alerted = false;
+  return snapshot => {
+    const rows = new Map(), duplicates = new Set();
+    for (const row of snapshot) {
+      if (rows.has(row.id)) duplicates.add(row.id);
+      rows.set(row.id, row.status);
+    }
+    let completed = 0, failed = 0, cancelled = 0, missing = 0;
+    for (const id of ids) {
+      if (!rows.has(id) || duplicates.has(id)) missing++;
+      else if (rows.get(id) === 'completed') completed++;
+      else if (rows.get(id) === 'failed') failed++;
+      else if (rows.get(id) === 'cancelled') cancelled++;
+    }
+    const finished = completed + failed + cancelled;
+    const alert = !alerted && finished === ids.size;
+    alerted ||= alert;
+    return { total: ids.size, completed, failed, cancelled, finished, missing, alert };
+  };
+}
+
+const database = 'watch-agents-chrome-v1', channel = typeof window !== 'undefined' && typeof BroadcastChannel === 'function' ? new BroadcastChannel(database) : null;
 const requireValue = (value, message) => { if (!value) throw Error(message); };
 const clone = value => structuredClone(value);
 function validConnection(value) {
@@ -16,7 +47,7 @@ export function hubOrigin(input) {
 }
 async function transaction(mode, operation) {
   extensionOnly();
-  const db = await new Promise((ok, no) => { const request = indexedDB.open(database, 1); let finished = false; request.onupgradeneeded = () => { request.result.createObjectStore('state'); request.result.createObjectStore('intents', { keyPath: 'nonce' }); }; request.onerror = () => { finished = true; no(Error('Device storage could not open. Existing data was not reset.')); }; request.onblocked = () => { finished = true; no(Error('Close an older Watch Agents tab before opening storage.')); }; request.onsuccess = () => { if (finished) request.result.close(); else { finished = true; request.result.onversionchange = () => request.result.close(); ok(request.result); } }; });
+  const db = await new Promise((ok, no) => { const request = indexedDB.open(database, 1); let finished = false; request.onupgradeneeded = () => { request.result.createObjectStore('state'); request.result.createObjectStore('intents', { keyPath: 'nonce' }); }; request.onerror = () => { finished = true; no(Error('Device storage could not open. Existing data was not reset.')); }; request.onblocked = () => { finished = true; no(Error('Close an older Smart Agents tab before opening storage.')); }; request.onsuccess = () => { if (finished) request.result.close(); else { finished = true; request.result.onversionchange = () => request.result.close(); ok(request.result); } }; });
   try { return await new Promise((ok, no) => { const tx = db.transaction(['state','intents'], mode); let result, failure; const state = tx.objectStore('state'), intents = tx.objectStore('intents'); tx.oncomplete = () => ok(result); tx.onabort = () => no(failure || Error('Device storage refused this operation. Existing data was not reset.')); tx.onerror = () => {}; const complete = value => { result = value; }; const fail = error => { failure = error; tx.abort(); }; const guard = callback => event => { try { callback(event); } catch (error) { fail(error); } }; try { operation({ state, intents, complete, fail, guard }); } catch (error) { fail(error); } }); }
   finally { db.close(); }
 }
@@ -57,9 +88,30 @@ export async function pair({ origin: input, code, label }, { expectedRevision, s
 export async function refresh(captured, { signal } = {}) {
   const current = await connection(); requireValue(current.revision === captured.revision && current.session?.deviceId === captured.session?.deviceId, 'Another tab changed the pairing. Reload this view.'); requireValue(current.session, 'Pair this device first.');
   const { origin, token } = current.session;
-  const [runs, metrics] = await Promise.all([jsonRequest(origin, '/v1/runs?limit=100', { token, signal }), jsonRequest(origin, '/v1/metrics/runs/daily?days=7&timezone=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'), { token, signal })]);
-  requireValue(Array.isArray(runs.runs) && runs.runs.length <= 100 && runs.runs.every(row => typeof row.id === 'string' && typeof row.title === 'string' && ['running','completed','failed','cancelled','awaiting_hitl'].includes(row.status)) && Array.isArray(metrics.series) && metrics.series.length <= 31 && metrics.series.every(point => /^\d{4}-\d{2}-\d{2}$/.test(point.day) && Number.isSafeInteger(point.count) && point.count >= 0), 'Hub returned an incompatible dashboard. Previous view is kept.');
-  return { runs: runs.runs, metrics, fetchedAt: new Date().toISOString(), revision: current.revision, origin };
+  const data = await readDashboard(path => jsonRequest(origin, path, { token, signal }));
+  signal?.throwIfAborted();
+  return { ...data, fetchedAt: new Date().toISOString(), revision: current.revision, origin };
+}
+
+export async function readDashboard(read) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  // A weekly chart outage should not suppress a confirmed run completion.
+  const [result, metrics] = await Promise.all([
+    read('/v1/runs?limit=100'),
+    read('/v1/metrics/runs/daily?days=7&timezone=' + encodeURIComponent(zone)).catch(error => {
+      if (error.status === 401 || error.status === 403) throw error;
+      return null;
+    })
+  ]);
+  const runs = result?.runs;
+  requireValue(Array.isArray(runs) && runs.length <= 100 && runs.every(row =>
+    typeof row?.id === 'string' && typeof row.title === 'string' &&
+    ['running','completed','failed','cancelled','awaiting_hitl'].includes(row.status)),
+    'Hub returned an incompatible dashboard. Previous view is kept.');
+  const valid = Array.isArray(metrics?.series) && metrics.series.length <= 31 &&
+    metrics.series.every(point => /^\d{4}-\d{2}-\d{2}$/.test(point?.day) &&
+      Number.isSafeInteger(point.count) && point.count >= 0);
+  return { runs, metrics: valid ? metrics : null };
 }
 async function saveIntent(intent, revision) { await transaction('readwrite', ({ state, intents, complete, fail, guard }) => { const request = state.get('connection'); request.onsuccess = guard(() => { if ((request.result?.revision ?? 0) !== revision) { fail(Error('Another tab changed the pairing; no action was sent.')); return; } const count = intents.count(); count.onsuccess = guard(() => { if (count.result >= 100) { fail(Error('Review acknowledged receipts before saving more requests.')); return; } intents.add(intent); complete(); }); }); }); }
 async function annotateIntent(nonce, update) { await transaction('readwrite', ({ intents, complete, guard }) => { const request = intents.get(nonce); request.onsuccess = guard(() => { if (request.result) intents.put({ ...request.result, ...update }); complete(); }); }); }

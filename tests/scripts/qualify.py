@@ -258,7 +258,7 @@ try:
         else:
             package = scratch / 'extension-package'
             execute('chrome-package', ['node', 'scripts/package-chrome.mjs', '--out', str(package)], 60)
-            shutil.copyfile(str(package) + '.zip', output / 'WatchAgentsChrome-0.2.0.zip')
+            shutil.copyfile(str(package) + '.zip', output / 'SmartAgentsChrome-0.3.0.zip')
             shutil.copyfile(str(package) + '.manifest.json', output / 'chrome-package-manifest.json')
             manifest = json.loads(Path(str(package) + '.manifest.json').read_text())
             installed = scratch / 'installed-extension'

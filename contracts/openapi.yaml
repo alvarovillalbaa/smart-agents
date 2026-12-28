@@ -1,8 +1,29 @@
 openapi: 3.1.0
 info:
-  title: Watch Agents Control Plane API
+  title: Smart Agents Control Plane API
   version: 1.0.0
 paths:
+  /v1/display/counts:
+    get:
+      summary: Read aggregate run counts when displays are enabled
+      security: [{ displayToken: [] }]
+      responses:
+        '200':
+          description: Snapshot across all runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [running, waiting, completed, failed, cancelled]
+                properties:
+                  running: { type: integer, minimum: 0 }
+                  waiting: { type: integer, minimum: 0 }
+                  completed: { type: integer, minimum: 0 }
+                  failed: { type: integer, minimum: 0 }
+                  cancelled: { type: integer, minimum: 0 }
+                additionalProperties: false
+        '401': { description: Invalid display token }
+        '404': { description: Displays disabled }
   /health:
     get:
       responses:
@@ -15,7 +36,10 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: './events.schema.json' }
+            schema:
+              oneOf:
+                - { $ref: './events.schema.json' }
+                - { $ref: './status-events-v1.schema.json' }
       responses:
         '202': { description: Accepted }
   /v1/runs:
@@ -54,5 +78,6 @@ paths:
         '202': { description: Command queued }
 components:
   securitySchemes:
+    displayToken: { type: http, scheme: bearer }
     connectorToken: { type: http, scheme: bearer }
     deviceToken: { type: http, scheme: bearer }

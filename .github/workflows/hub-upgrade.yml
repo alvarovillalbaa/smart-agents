@@ -1,0 +1,48 @@
+name: Hub upgrade and notifications
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hub-upgrade.yml'
+      - 'services/control-plane/**'
+      - 'tests/integration/**'
+      - 'package-lock.json'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: hub_ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: watch_agents_t2
+        ports: ['54329:5432']
+        options: >-
+          --health-cmd "pg_isready -U hub_ci -d watch_agents_t2"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      - run: npm ci --ignore-scripts
+      - name: Fetch the original version 3 migration runner
+        uses: actions/checkout@v4
+        with:
+          ref: ed8aec7e2916fea3a2be3196c527f3d69c2aac71
+          path: prior
+          sparse-checkout: services/control-plane/src
+          persist-credentials: false
+      - name: Check upgrade, fresh installation and notification requests
+        env:
+          WATCH_AGENTS_T2_DATABASE_URL: postgres://hub_ci:disposable_ci_only@127.0.0.1:54329/watch_agents_t2
+          WATCH_AGENTS_NATIVE_VECTOR: docs/results/2026/11-14/action-v2/http/native-vector.json
+          WATCH_AGENTS_HTTP_RECEIPT: ${{ runner.temp }}/hub-receipt.json
+        run: |
+          node --test tests/integration/upgrade-and-push.test.mjs
+          node --test tests/integration/action-http.test.mjs

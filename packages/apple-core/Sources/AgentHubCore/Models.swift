@@ -1,7 +1,7 @@
 import Foundation
 
 public enum RunStatus: String, Codable, Sendable { case running, completed, failed, cancelled, awaiting_hitl }
-public enum AgentProvider: String, Codable, Sendable { case hermes, openclaw }
+public enum AgentProvider: String, Codable, Sendable { case hermes, openclaw, claude, codex }
 public enum PrivacyMode: String, Codable, Sendable { case redacted, summary }
 
 public struct AgentRun: Codable, Identifiable, Sendable {

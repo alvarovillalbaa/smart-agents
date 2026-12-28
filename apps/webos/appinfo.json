@@ -1,0 +1,10 @@
+{
+  "id": "com.alvarovillalba.app.smartagents",
+  "title": "Smart Agents",
+  "type": "web",
+  "version": "0.1.0",
+  "main": "index.html",
+  "icon": "icons/icon80.png",
+  "largeIcon": "icons/icon130.png",
+  "resolution": "1920x1080"
+}

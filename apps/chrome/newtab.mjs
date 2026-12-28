@@ -3,6 +3,74 @@ import { authoredPreview } from './demo.mjs';
 const $ = id => document.getElementById(id), installed = location.protocol === 'chrome-extension:';
 let current = null, dashboard = null, intents = [], busy = '', epoch = 0, readEpoch = 0, controller, review = null;
 const el = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
+const originalTitle = document.title;
+let watch = null;
+function stopWatching() {
+  clearInterval(watch?.timer);
+  watch = null;
+  document.title = originalTitle;
+  $('watch-start').hidden = false;
+  $('watch-stop').hidden = $('watch-desktop').hidden = true;
+  $('watch-status').textContent = 'Get one alert when all currently active runs in the latest 100 finish. Filters do not change this group.';
+  $('watch-delivery').textContent = 'This tab checks every 30 seconds. Keep it open. Closing or reloading it stops the check.';
+}
+function checkGroup() {
+  $('watch-panel').hidden = !installed || !dashboard;
+  if (!installed || !dashboard) return;
+  const active = dashboard.runs.filter(run => ['running', 'awaiting_hitl'].includes(run.status));
+  $('watch-start').disabled = !active.length;
+  $('watch-start').textContent = 'Watch active runs (' + active.length + ')';
+  if (!watch || watch.finished) return;
+  const result = watch.check(dashboard.runs);
+  const summary = result.finished + ' of ' + result.total + ' finished. ' + result.completed + ' completed, ' +
+    result.failed + ' failed, ' + result.cancelled + ' cancelled.';
+  $('watch-status').textContent = summary + (result.missing ? ' Missing or ambiguous runs: ' + result.missing + '. Still waiting.' : '');
+  if (!result.alert) return;
+  clearInterval(watch.timer);
+  watch.finished = true;
+  document.title = 'Group finished · Smart Agents';
+  $('watch-desktop').hidden = $('watch-stop').hidden = true;
+  $('watch-start').hidden = false;
+  $('watch-delivery').textContent = 'Watching stopped. Start again for another group.';
+  if (watch.desktop) {
+    const group = watch;
+    try {
+      chrome.notifications.create({
+        type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+        title: 'Smart Agents', message: 'Your watched runs finished. Open the tab for details.'
+      }, () => {
+        if (chrome.runtime.lastError && watch === group) $('watch-delivery').textContent = 'Desktop alert unavailable. The result is shown here.';
+      });
+    } catch { $('watch-delivery').textContent = 'Desktop alert unavailable. The result is shown here.'; }
+  }
+}
+$('watch-start').addEventListener('click', () => {
+  if (!installed || !current?.session || !dashboard || busy || (watch && !watch.finished)) return;
+  stopWatching();
+  let check;
+  try { check = client.trackActiveRuns(dashboard.runs); }
+  catch (error) { notice(error.message, true); return; }
+  const group = { check, desktop: false, finished: false };
+  watch = group;
+  $('watch-start').hidden = true;
+  $('watch-stop').hidden = $('watch-desktop').hidden = false;
+  group.timer = setInterval(() => {
+    if (watch === group && !busy && !review && $('setup').hidden) void refreshHub({ automatic: true });
+  }, 30000);
+  checkGroup();
+});
+$('watch-stop').addEventListener('click', stopWatching);
+$('watch-desktop').addEventListener('click', async () => {
+  const group = watch;
+  if (!installed || !group || group.finished) return;
+  let granted = false;
+  try { granted = await chrome.permissions.request({ permissions: ['notifications'] }); } catch {}
+  if (group !== watch || group.finished) return;
+  group.desktop = granted;
+  $('watch-desktop').hidden = granted;
+  $('watch-delivery').textContent = granted ? 'Desktop alert requested for this group. Keep this tab open.' : 'Desktop alerts unavailable. Keep this tab open for the result.';
+});
+stopWatching();
 function notice(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
 function date(value) { const parsed = new Date(value); return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Time not supplied'; }
 const statuses = { running: 'In progress', awaiting_hitl: 'Awaiting decision', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled' };
@@ -14,8 +82,9 @@ function syncControls() {
 function renderHeader() {
   const session = current?.session; $('connection-label').textContent = session ? new URL(session.origin).host : installed ? 'Not paired' : 'Authored preview'; $('connection-label').classList.toggle('connected', Boolean(session)); $('hub').value = session?.origin || $('hub').value; $('device-name').value = session?.label || $('device-name').value;
   const data = dashboard, rows = data?.runs;
-  for (const [id, value] of [['running-count', rows?.filter(r => r.status === 'running').length], ['approval-count', rows?.filter(r => r.hitl_id).length], ['followup-count', rows?.filter(r => r.follow_up_status === 'ready').length], ['week-count', data?.metrics.series.reduce((n, point) => n + point.count, 0)]]) $(id).textContent = value === undefined ? '—' : String(value);
-  $('freshness').textContent = data ? 'Last read ' + date(data.fetchedAt) + ' · latest100 runs' : session ? 'Not read yet' : 'Pair a hub to begin'; $('week-caption').textContent = data ? 'Run starts · ' + String(data.metrics.timezone) : 'Recorded run starts';
+  for (const [id, value] of [['running-count', rows?.filter(r => r.status === 'running').length], ['approval-count', rows?.filter(r => r.hitl_id).length], ['followup-count', rows?.filter(r => r.follow_up_status === 'ready').length], ['week-count', data?.metrics?.series.reduce((n, point) => n + point.count, 0)]]) $(id).textContent = value === undefined ? '—' : String(value);
+  $('freshness').textContent = data ? 'Last read ' + date(data.fetchedAt) + ' · latest 100 runs' : session ? 'Not read yet' : 'Pair a hub to begin';
+  $('week-caption').textContent = data?.metrics ? 'Run starts · ' + data.metrics.timezone : data ? 'Weekly counts unavailable' : 'Recorded run starts';
 }
 function showReview(run, kind) {
   if (!installed) { notice('This is an authored preview. Install the extension and pair your own hub to send a real request.'); return; }
@@ -55,14 +124,28 @@ function renderIntents() {
   }
 }
 async function readIntents() { if (!installed) return; try { intents = await client.savedIntents(); renderIntents(); syncControls(); } catch (error) { notice(error.message, true); } }
-async function refreshHub({ announce = true } = {}) {
+async function refreshHub({ announce = true, automatic = false } = {}) {
+  const group = watch;
   if (!installed || !current?.session) return; const context = epoch, reading = ++readEpoch, capture = current; controller?.abort(); controller = new AbortController();
-  if (announce) notice('Reading ' + capture.session.origin + '…');
-  try { const data = await client.refresh(capture, { signal: controller.signal }); if (context !== epoch || reading !== readEpoch) return; dashboard = data; if (review) { review = null; $('review').close(); } renderHeader(); renderRuns(); if (announce) notice('Read from ' + data.origin + '. Counts describe the latest100 runs; source dates and seven-day starts come from your hub.'); }
+  if (announce && !automatic) notice('Reading ' + capture.session.origin + '…');
+  try {
+    const data = await client.refresh(capture, { signal: controller.signal });
+    if (context !== epoch || reading !== readEpoch) return;
+    if (automatic && (group !== watch || review || busy || !$('setup').hidden)) return;
+    dashboard = data;
+    if (review) { review = null; $('review').close(); }
+    renderHeader();
+    renderRuns();
+    checkGroup();
+    if (announce) notice('Read from ' + data.origin + '. Showing the latest 100 runs.' +
+      (data.metrics ? '' : ' Weekly counts are unavailable.'));
+  }
   catch (error) { if (context === epoch && reading === readEpoch && error.name !== 'AbortError') notice(error.message + (dashboard ? ' The last successful view is preserved.' : ''), true); }
   finally { syncControls(); }
 }
 async function loadConnection({ announce = true } = {}) {
+  stopWatching();
+  $('watch-panel').hidden = true;
   const context = ++epoch, previousDevice = current?.session?.deviceId; readEpoch++; controller?.abort(); review = null; $('review').close(); dashboard = null;
   try { const value = await client.connection(); if (context !== epoch) return; current = value; if (current.session?.deviceId !== previousDevice) $('code').value = ''; renderHeader(); renderRuns(); $('setup').hidden = Boolean(current.session); if (current.session) await refreshHub({ announce }); else notice('Pair your own hub. Nothing is sent before you choose Pair device.'); }
   catch (error) { if (context === epoch) { current = null; renderHeader(); renderRuns(); $('setup').hidden = false; notice(error.message, true); } }

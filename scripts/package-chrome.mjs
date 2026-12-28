@@ -10,7 +10,8 @@ const names = ['manifest.json','client.mjs','demo.mjs','newtab.mjs','newtab.html
 for (const name of names) await copyFile(join(root, 'apps/chrome', name), join(output, name));
 execFileSync('python3', [join(root, 'scripts/chrome-assets.py'), output], { stdio: 'inherit' });
 const files = [...names, ...(await readdir(join(output, 'icons'))).sort().map(n => 'icons/' + n)];
-const manifest = { schema: 'watch-agents.chrome-package', version: '0.2.0', files: [] };
+const { version } = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
+const manifest = { schema: 'watch-agents.chrome-package', version, files: [] };
 for (const name of files) { const bytes = await readFile(join(output, name)); manifest.files.push({ path: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }); }
 await writeFile(output + '.manifest.json', JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
 execFileSync('python3', ['-c', 'from pathlib import Path; import zipfile,sys; root=Path(sys.argv[1]); archive=zipfile.ZipFile(str(root)+".zip","x",compression=zipfile.ZIP_DEFLATED); [archive.write(root/name,name) for name in sys.argv[2:]]; archive.close()', output, ...files], { stdio: 'inherit' });

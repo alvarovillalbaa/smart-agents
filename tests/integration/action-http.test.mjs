@@ -31,6 +31,24 @@ function signed(path, { nonce = randomUUID(), timestamp = String(Math.floor(cloc
   return { token: device.token, method: 'POST', raw, headers: { 'x-watch-protocol': '2', 'x-watch-timestamp': timestamp, 'x-watch-nonce': nonce, 'x-watch-signature': sign('sha256', Buffer.from(message), { key: privateKey, dsaEncoding: platform === 'watchos' ? 'ieee-p1363' : 'der' }).toString('base64') } };
 }
 async function counts() { const result = {}; for (const name of ['commands','device_actions']) result[name] = Number((await pool.query('SELECT count(*) FROM ' + name)).rows[0].count); result.audits = Number((await pool.query("SELECT count(*) FROM audit_log WHERE action IN ('hitl.approved','follow_up.dispatched')")).rows[0].count); return result; }
+
+test('status-only sources issue one outbox row per run, without follow-up commands', async () => {
+  for (const provider of ['claude', 'codex']) {
+    const post = (type, status, sequence) => request('/v1/ingest/events', {
+      token: connectorToken, method: 'POST',
+      body: { provider, agentId: 'host', runId: 'run', eventId: randomUUID(), sequence,
+        type, occurredAt: new Date().toISOString(), payload: { title: 'Agent run', status } }
+    });
+    const answers = await Promise.all([post('run.finished', 'failed', 2), post('run.finished', 'failed', 2)]);
+    assert.equal(answers.filter(x => x.body.accepted).length, 1);
+    assert.equal(answers.filter(x => x.body.stale).length, 1);
+    assert.equal((await post('run.created', 'running', 3)).body.stale, true);
+    assert.equal((await post('hitl.requested', 'awaiting_hitl', 4)).status, 400);
+  }
+  assert.equal((await pool.query('SELECT * FROM notification_outbox')).rowCount, 2);
+  assert.equal((await pool.query('SELECT * FROM follow_up_drafts')).rowCount, 0);
+  assert.equal((await pool.query("SELECT * FROM runs WHERE status='failed'")).rowCount, 2);
+});
 before(async () => { await migrate(pool); await migrate(pool); await requireMigrations(pool); ({ server } = await createControlPlane({ pool, bootstrapSecret, connectorToken, now: () => clock })); await new Promise(ok => server.listen(0, '127.0.0.1', ok)); base = 'http://127.0.0.1:' + server.address().port; });
 beforeEach(async () => { clock = Date.now(); await pool.query('TRUNCATE agents,devices,pairing_codes,audit_log CASCADE'); device = await pairing(); });
 after(async () => { if (server) { server.closeAllConnections(); await new Promise((ok, no) => server.close(error => error ? no(error) : ok())); observations.serverClosed = true; } await pool.end(); observations.poolClosed = true; await writeFile(process.env.WATCH_AGENTS_HTTP_RECEIPT, JSON.stringify(observations, null, 2)); });
