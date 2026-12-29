@@ -28,3 +28,7 @@ Last updated: 2026-12-26
 - T2 fixtures only, no real token/pairing secret/private key in artifacts.
   Canonical evidence belongs in docs/results/YYYY/MM-DD. Local portfolio notes
   link it. Four non-priority exclusions and other apps' gates remain unchanged.
+
+## Documentation
+
+Use [the reference catalog](REFERENCES.md) to find implementation owners, [sources](SOURCES.md) for provenance and [evidence limits](GAPS.md) before extending a claim.
