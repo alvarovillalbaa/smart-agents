@@ -4,6 +4,22 @@
 > **Project family:** [OS Apps](https://github.com/alvarovillalbaa#os-apps) · **Area:** Agent companions
 <!-- project-family:end -->
 
+**Get one result when every run you chose has reported its outcome.**
+
+[![Smart Agents completion group with one running task and a second task awaiting a decision](docs/launch/preview.png)](docs/launch/index.html)
+
+[Interactive demo](docs/launch/index.html) · [Watch the 30-second walkthrough](docs/launch/demo.mp4) · [Five walkthroughs](docs/launch/use-cases.md) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
+
+**Try it offline.** Download the demo with GitHub’s **Download raw file** button and open the HTML file in a browser. No sign-in, API key or network connection is needed. Select **Watch active runs**. Start another run, complete the first and hide the second. Restore it and report a cancellation. The exercise uses synthetic events and never connects to a runtime.
+
+**Package the Chrome client in one command** from a fresh checkout with Node 24, npm and Python 3. Use a new output directory. The command creates `dist/smart-agents-chrome-0.3.0/`, its ZIP and a manifest. Follow the [Chrome setup](docs/references/chrome-setup.md) and [hub installation guide](docs/INSTALL.md) for pairing, migration and access. Packaging alone leaves the hub untouched.
+
+```sh
+npm run package:chrome
+```
+
+---
+
 Smart Agents brings your agent runs together in one self-hosted hub. In a
 paired Chrome new tab, choose **Watch active runs** to freeze the current group.
 When they all finish, the tab shows one result and can send a redacted desktop
