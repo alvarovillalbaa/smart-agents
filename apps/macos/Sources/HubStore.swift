@@ -2,6 +2,7 @@ import AgentHubCore
 import AgentHubWidgetModel
 import Foundation
 import Observation
+import UserNotifications
 import WidgetKit
 
 struct MacReview: Identifiable { let id = UUID(); let kind: AgentHubActionKind; let subject: String; let label: String; let text: String; let origin: URL; let epoch: Int }
@@ -18,6 +19,13 @@ final class HubStore {
   var review: MacReview?
   var fetchedAt: Date?
   var widgetError: String?
+  private(set) var watched: CompletionGroup?
+  private(set) var alertStatus = ""
+  private var alertID: String?
+  private var alertEnabled = false
+  var canWatch: Bool {
+    paired && !busy && !error && watched == nil && CompletionGroup(runs: runs) != nil
+  }
   var showWidgetTitles = UserDefaults.standard.bool(forKey: "showWidgetTitles")
   private var device: MacDeviceState?
   private var epoch = 0
@@ -48,6 +56,7 @@ final class HubStore {
       let result = try await client.pair(code: pairingCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), label: deviceLabel, platform: "macos")
       next.pairing = MacPairing(origin: origin, token: result.token, deviceId: result.deviceId, publicKey: identity.publicKeyPEM)
       do { try MacDeviceStore.write(next) } catch { throw AgentHubError.server("Hub accepted device enrollment, but macOS could not save it. Previous pairing is preserved; check the original hub before creating another code.") }
+      stopWatching()
       epoch += 1; device = next; runs = []; metrics = nil; fetchedAt = nil; review = nil; pairingCode = ""; message = "This Mac is paired with " + origin.absoluteString; error = false
     } catch { message = error.localizedDescription; self.error = true; return }
     busy = false; await refresh()
@@ -56,10 +65,67 @@ final class HubStore {
     guard !busy, let pairing = device?.pairing else { return }; busy = true; let context = epoch; defer { busy = false }
     do {
       let client = AgentHubClient(baseURL: pairing.origin, token: pairing.token)
-      async let values = client.runs(limit: 100); async let counts = client.metrics()
-      let (newRuns, newMetrics) = try await (values, counts); guard context == epoch else { return }
-      runs = newRuns; metrics = newMetrics; fetchedAt = Date(); review = nil; if announce || error { message = "Read from " + pairing.origin.absoluteString + ". Showing up to100 recent runs."; error = false }; updateWidget()
+      async let counts = try? client.metrics()
+      let newRuns = try await client.runs(limit: 100)
+      guard context == epoch else { return }
+      runs = newRuns
+      fetchedAt = Date()
+      review = nil
+      let showRead = announce || error || metrics == nil
+      error = false
+      if watched?.update(runs: runs) == true { postAlertIfReady() }
+      updateWidget()
+      metrics = await counts
+      if metrics == nil { message = "Runs updated. Weekly metrics are unavailable." }
+      else if showRead { message = "Read from " + pairing.origin.absoluteString + ". Showing up to 100 recent runs." }
     } catch { if context == epoch { message = error.localizedDescription + ". The previous view is preserved."; self.error = true; updateWidget(readFailed: true) } }
+  }
+  func watchActiveRuns(notify: Bool) {
+    guard canWatch else { return }
+    watched = CompletionGroup(runs: runs)
+    guard notify else { return }
+    let id = "completion-" + UUID().uuidString
+    alertID = id
+    alertStatus = "Checking notification permission…"
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { [weak self] granted, _ in
+      Task { @MainActor [weak self] in
+        guard let self, self.alertID == id else { return }
+        self.alertEnabled = granted
+        self.alertStatus = granted ? "Desktop alert enabled." : "Alerts unavailable. Check the result here."
+        self.postAlertIfReady()
+      }
+    }
+  }
+  private func postAlertIfReady() {
+    guard let id = alertID, alertEnabled, watched?.isFinished == true else { return }
+    alertEnabled = false
+    let content = UNMutableNotificationContent()
+    content.title = "Smart Agents"
+    content.body = "All watched runs ended. Open the hub for outcomes."
+    let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+    alertStatus = "Requesting desktop alert…"
+    UNUserNotificationCenter.current().add(request) { [weak self] failure in
+      let accepted = failure == nil
+      Task { @MainActor [weak self] in
+        guard let self, self.alertID == id else {
+          HubStore.removeAlert(id)
+          return
+        }
+        self.alertStatus = accepted ? "Desktop alert requested." : "Desktop alert unavailable."
+      }
+    }
+  }
+  private static func removeAlert(_ id: String) {
+    let center = UNUserNotificationCenter.current()
+    center.removePendingNotificationRequests(withIdentifiers: [id])
+    center.removeDeliveredNotifications(withIdentifiers: [id])
+  }
+  func stopWatching() {
+    if let alertID { Self.removeAlert(alertID) }
+    watched = nil
+    alertID = nil
+    alertEnabled = false
+    alertStatus = ""
   }
   func choose(_ run: AgentRun, kind: AgentHubActionKind) {
     guard !busy, let origin = device?.pairing?.origin else { return }
@@ -103,6 +169,7 @@ final class HubStore {
   }
   func forget() {
     guard !busy else { return }
+    stopWatching()
     do { try MacDeviceStore.forget(); device = .empty; epoch += 1; runs = []; metrics = nil; fetchedAt = nil; review = nil; pairingCode = ""; draftURL = ""; try DeviceIdentity.forgetLocalIdentity(); updateWidget(); message = "Local pairing, keys and requests were forgotten. Hub devices and queued commands were not revoked or undone."; error = false }
     catch { message = "macOS could not complete local forgetting: " + error.localizedDescription; self.error = true }
   }

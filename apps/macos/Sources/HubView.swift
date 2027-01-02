@@ -18,6 +18,7 @@ struct HubView: View {
         Text(store.message).font(.callout).foregroundStyle(store.error ? Color.orange : Color.secondary).textSelection(.enabled)
         if store.paired {
           HStack(spacing: 12) { metric("Running", store.runningCount, "bolt"); metric("Decisions", store.approvalCount, "hand.raised"); metric("Follow-ups", store.followUpCount, "arrow.turn.down.right") }
+          groupWatcher
           HStack { Text("Latest runs").font(.headline); Spacer(); if let date = store.fetchedAt { Text(date, style: .relative).font(.caption).foregroundStyle(.secondary); Text("ago").font(.caption).foregroundStyle(.secondary) } }
           TextField("Find a run or agent", text: $query).textFieldStyle(.roundedBorder)
           if store.runs.isEmpty { empty("No runs yet", "Your connected hub has no recent runs. New activity appears after a refresh.") }
@@ -49,6 +50,29 @@ struct HubView: View {
     .confirmationDialog("Forget this Mac’s local device data?", isPresented: $confirmForget, titleVisibility: .visible) {
       Button("Forget local data", role: .destructive) { store.forget() }; Button("Cancel", role: .cancel) {}
     } message: { Text("This removes local pairing, signing key and saved requests. It does not revoke the hub’s device or undo accepted commands. Uncertain requests will no longer be available to reconcile on this Mac.") }
+  }
+  private var groupWatcher: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if let group = store.watched {
+        HStack {
+          Text("\(group.finished) of \(group.total) watched runs ended").font(.headline)
+          Spacer()
+          Button(group.isFinished ? "Dismiss" : "Stop watching") { store.stopWatching() }
+        }
+        Text("\(group.completed) completed · \(group.failed) failed · \(group.cancelled) cancelled")
+        if group.missing > 0 {
+          Text("Cannot confirm \(group.missing) runs in the latest read. Check your hub.").foregroundStyle(.orange)
+        }
+        if !store.alertStatus.isEmpty { Text(store.alertStatus).font(.caption) }
+      } else {
+        HStack {
+          Button("Watch active runs") { store.watchActiveRuns(notify: false) }
+          Button("Watch with desktop alert") { store.watchActiveRuns(notify: true) }
+        }.disabled(!store.canWatch)
+        Text("Includes running and waiting runs from the last read, even when filtered. Later starts stay outside the group. Keep this app running.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+    }
   }
   private func metric(_ title: String, _ value: Int, _ symbol: String) -> some View {
     VStack(alignment: .leading, spacing: 8) { Image(systemName: symbol).foregroundStyle(.secondary); Text(value, format: .number).font(.system(size: 27, weight: .semibold, design: .rounded)); Text(title).font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading).padding(16).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
