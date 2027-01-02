@@ -37,6 +37,9 @@ private struct MenuStatus: View {
       Label("WATCH AGENTS", systemImage: "waveform.path").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
       Text(store.paired ? "Your agents, at a glance." : "Connect your personal hub.").font(.title3.weight(.semibold))
       HStack(spacing: 22) { count("Running", store.runningCount); count("Decisions", store.approvalCount); count("Follow-ups", store.followUpCount) }
+      if let group = store.watched {
+        Text("\(group.finished) of \(group.total) watched runs ended").font(.callout.weight(.medium))
+      }
       if let date = store.fetchedAt { Text("Last read \(date, style: .relative) ago").font(.caption).foregroundStyle(.secondary) }
       Text(store.message).font(.caption).foregroundStyle(store.error ? Color.orange : Color.secondary).lineLimit(3)
       Button(store.paired ? "Open hub" : "Set up connection") { openWindow(id: "hub"); NSApp.activate(ignoringOtherApps: true) }.buttonStyle(.borderedProminent)
